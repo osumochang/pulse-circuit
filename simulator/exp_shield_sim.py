@@ -147,6 +147,9 @@ class CombatantState:
     shield_lock_remaining: float = 0.0
     shield_slots_used: set = field(default_factory=set)
     pulses_through: int = 0
+    scan_count: int = 0
+    analyze_events: list = field(default_factory=list)
+    analyze_pending: object = None
     slots: list[SlotRuntime] = field(default_factory=list)
     slot_by_no: dict[int, SlotRuntime] = field(default_factory=dict)
     active_executions: list[ActiveExecution] = field(default_factory=list)
@@ -286,6 +289,9 @@ def _apply_regen_and_timers(s: CombatantState, dt: float, logs: list[str], t_str
         if s.captured_remaining == 0.0:
             if s.analyze_progress > 0:
                 logs.append(f"{t_str} | {s.side}({s.build_name}) | 捕捉切れ | 解析度が0%にリセット")
+            if s.analyze_pending is not None and s.analyze_progress >= 100:
+                s.analyze_events.append({**s.analyze_pending, "outcome": "捕捉切れで浪費", "wait": None})
+                s.analyze_pending = None
             s.analyze_progress = 0
 
     if s.shield_lock_remaining > 0.0:
@@ -328,6 +334,7 @@ def _complete_executions(
                 attacker.analyze_progress = min(100, attacker.analyze_progress + 50)
                 if before < 100 and attacker.analyze_progress >= 100:
                     attacker.analyze_reached += 1
+                    attacker.analyze_pending = {"scan": attacker.scan_count, "acts": []}
                 status = (
                     "解析完了(100%)"
                     if attacker.analyze_progress >= 100
@@ -453,6 +460,7 @@ def _resolve_hits(
 
 def _cpu_scan(self_s: CombatantState, t: float, logs: list[str], t_str: str) -> None:
     """上位スロットから順に評価し、最初に実行可能な1チップを起動する。"""
+    self_s.scan_count += 1
     for slot_rt in self_s.slots:
         spec = CHIP_SPECS[slot_rt.config.chip_type]
 
@@ -507,6 +515,10 @@ def _cpu_scan(self_s: CombatantState, t: float, logs: list[str], t_str: str) -> 
         if slot_rt.config.chip_type == ChipType.PULSE:
             if self_s.analyze_progress >= 100:
                 self_s.analyze_consumed += 1
+                if self_s.analyze_pending is not None:
+                    ev = self_s.analyze_pending
+                    self_s.analyze_events.append({**ev, "outcome": "消費", "wait": self_s.scan_count - ev["scan"]})
+                    self_s.analyze_pending = None
                 reserved_mult *= 1.4
                 reserved_tags.append("解析1.4x")
                 self_s.analyze_progress = 0
@@ -516,6 +528,8 @@ def _cpu_scan(self_s: CombatantState, t: float, logs: list[str], t_str: str) -> 
                 reserved_tags.append("未捕捉0.6x")
                 extra_note += " / 未捕捉(0.6x予約)"
 
+        if self_s.analyze_pending is not None:
+            self_s.analyze_pending["acts"].append(slot_rt.config.chip_type.value)
         self_s.active_executions.append(
             ActiveExecution(
                 slot_no=slot_rt.config.slot_no,
