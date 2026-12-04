@@ -46,6 +46,8 @@ CHIP_SPECS: dict[ChipType, ChipSpec] = {
 EXP_SHARED_SHIELD_CD = False   # True: シールド起動時に自軍の全シールドスロットへCD
 EXP_TIMEOUT_RULE = "A0"        # A0:現行 / A1:残HP->与ダメ->吸収 / A2:残HP+吸収の実効スコア
 EXP_SHIELD_VALUE = None        # None:既定25 / 数値: シールド耐久の上書き
+EXP_SHIELD_LOCK = 0.0          # >0: シールド消滅後、その秒数は自軍の全シールドが展開不可（共通ロック）
+EXP_SHIELD_MAX1 = False        # True: シールドは最初に起動した1スロットのみ使用可（搭載制限の近似）
 
 
 @dataclass(frozen=True)
@@ -142,6 +144,9 @@ class CombatantState:
     en_by_chip: dict = field(default_factory=dict)
     analyze_reached: int = 0
     analyze_consumed: int = 0
+    shield_lock_remaining: float = 0.0
+    shield_slots_used: set = field(default_factory=set)
+    pulses_through: int = 0
     slots: list[SlotRuntime] = field(default_factory=list)
     slot_by_no: dict[int, SlotRuntime] = field(default_factory=dict)
     active_executions: list[ActiveExecution] = field(default_factory=list)
@@ -283,9 +288,13 @@ def _apply_regen_and_timers(s: CombatantState, dt: float, logs: list[str], t_str
                 logs.append(f"{t_str} | {s.side}({s.build_name}) | 捕捉切れ | 解析度が0%にリセット")
             s.analyze_progress = 0
 
+    if s.shield_lock_remaining > 0.0:
+        s.shield_lock_remaining = max(0.0, round(s.shield_lock_remaining - dt, 4))
     if s.shield_remaining > 0.0:
         s.shield_remaining = max(0.0, round(s.shield_remaining - dt, 4))
         if s.shield_remaining == 0.0:
+            if s.shield_value > 0.0 and EXP_SHIELD_LOCK > 0.0:
+                s.shield_lock_remaining = EXP_SHIELD_LOCK
             s.shield_value = 0.0
 
 
@@ -421,11 +430,15 @@ def _resolve_hits(
             if defender.shield_value <= 1e-9:
                 defender.shield_value = 0.0
                 defender.shield_remaining = 0.0
+                if EXP_SHIELD_LOCK > 0.0:
+                    defender.shield_lock_remaining = EXP_SHIELD_LOCK
 
         defender.recent_hit_timer = 1.0
 
         for h, abs_i in zip(hits, allocated_absorbs):
             hp_dmg = max(0.0, h.raw_damage - abs_i)
+            if hp_dmg > 0.0 and available_shield <= 0.0:
+                h.attacker.pulses_through += 1
             defender.hp = max(0.0, defender.hp - hp_dmg)
             h.attacker.damage_dealt = h.attacker.damage_dealt + hp_dmg
             details.append((h, abs_i, hp_dmg))
@@ -450,6 +463,12 @@ def _cpu_scan(self_s: CombatantState, t: float, logs: list[str], t_str: str) -> 
             if self_s.is_shield_pending:
                 slot_rt.record_skip(t, "シールド展開処理中")
                 continue
+            if EXP_SHIELD_LOCK > 0.0 and self_s.shield_lock_remaining > 0.0:
+                slot_rt.record_skip(t, "シールド共通ロック中")
+                continue
+            if EXP_SHIELD_MAX1 and self_s.shield_slots_used and slot_rt.config.slot_no not in self_s.shield_slots_used:
+                slot_rt.record_skip(t, "シールド搭載制限(実験)")
+                continue
 
         if slot_rt.is_running:
             slot_rt.record_skip(t, "実行中")
@@ -472,6 +491,8 @@ def _cpu_scan(self_s: CombatantState, t: float, logs: list[str], t_str: str) -> 
         _chip = slot_rt.config.chip_type.value
         self_s.en_by_chip[_chip] = round(self_s.en_by_chip.get(_chip, 0.0) + spec.en_cost, 2)
         slot_rt.cd_remaining = spec.cooldown
+        if slot_rt.config.chip_type == ChipType.SHIELD:
+            self_s.shield_slots_used.add(slot_rt.config.slot_no)
         if EXP_SHARED_SHIELD_CD and slot_rt.config.chip_type == ChipType.SHIELD:
             for _o in self_s.slots:
                 if _o.config.chip_type == ChipType.SHIELD:
