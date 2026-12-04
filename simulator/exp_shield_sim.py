@@ -139,6 +139,9 @@ class CombatantState:
     en_consumed: float = 0.0
     shield_uptime: float = 0.0
     shield_gap: float = 0.0
+    en_by_chip: dict = field(default_factory=dict)
+    analyze_reached: int = 0
+    analyze_consumed: int = 0
     slots: list[SlotRuntime] = field(default_factory=list)
     slot_by_no: dict[int, SlotRuntime] = field(default_factory=dict)
     active_executions: list[ActiveExecution] = field(default_factory=list)
@@ -314,6 +317,8 @@ def _complete_executions(
             if attacker.is_captured:
                 before = attacker.analyze_progress
                 attacker.analyze_progress = min(100, attacker.analyze_progress + 50)
+                if before < 100 and attacker.analyze_progress >= 100:
+                    attacker.analyze_reached += 1
                 status = (
                     "解析完了(100%)"
                     if attacker.analyze_progress >= 100
@@ -464,6 +469,8 @@ def _cpu_scan(self_s: CombatantState, t: float, logs: list[str], t_str: str) -> 
 
         self_s.en = round(self_s.en - spec.en_cost, 2)
         self_s.en_consumed = round(self_s.en_consumed + spec.en_cost, 2)
+        _chip = slot_rt.config.chip_type.value
+        self_s.en_by_chip[_chip] = round(self_s.en_by_chip.get(_chip, 0.0) + spec.en_cost, 2)
         slot_rt.cd_remaining = spec.cooldown
         if EXP_SHARED_SHIELD_CD and slot_rt.config.chip_type == ChipType.SHIELD:
             for _o in self_s.slots:
@@ -478,6 +485,7 @@ def _cpu_scan(self_s: CombatantState, t: float, logs: list[str], t_str: str) -> 
 
         if slot_rt.config.chip_type == ChipType.PULSE:
             if self_s.analyze_progress >= 100:
+                self_s.analyze_consumed += 1
                 reserved_mult *= 1.4
                 reserved_tags.append("解析1.4x")
                 self_s.analyze_progress = 0
