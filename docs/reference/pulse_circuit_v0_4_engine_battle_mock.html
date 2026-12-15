@@ -1,0 +1,1237 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PULSE//CIRCUIT — v0.4 16-Slot Combat Engine Mock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-outer: #06090e;
+      --bg-device: #0b1018;
+      --bg-panel: #111824;
+      --bg-slot: #151e2c;
+      --border-subtle: #1f2d42;
+      --cyan: #00f0ff;
+      --emerald: #00e676;
+      --amber: #ffb800;
+      --crimson: #ff3b5c;
+      --violet: #a855f7;
+    }
+
+    body {
+      background-color: var(--bg-outer);
+      color: #e2e8f0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-image:
+        radial-gradient(circle at 20% 20%, rgba(0, 240, 255, 0.04) 0%, transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(168, 85, 247, 0.04) 0%, transparent 45%),
+        linear-gradient(to right, rgba(31, 45, 66, 0.25) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(31, 45, 66, 0.25) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b1018;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #24344d;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #385178;
+    }
+
+    /* Slot state animations */
+    @keyframes scanPulse {
+      0% { box-shadow: 0 0 0 0 rgba(0, 240, 255, 0.7); }
+      100% { box-shadow: 0 0 0 8px rgba(0, 240, 255, 0); }
+    }
+
+    .ptr-active {
+      border-color: var(--cyan) !important;
+      box-shadow: 0 0 12px rgba(0, 240, 255, 0.35), inset 0 0 8px rgba(0, 240, 255, 0.15);
+    }
+
+    .scan-flash {
+      animation: scanPulse 0.35s ease-out;
+    }
+
+    .state-STARTING {
+      border-color: var(--amber);
+      background: linear-gradient(180deg, rgba(255, 184, 0, 0.14) 0%, rgba(21, 30, 44, 0.95) 100%);
+    }
+    .state-EXECUTING {
+      border-color: var(--emerald);
+      background: linear-gradient(180deg, rgba(0, 230, 118, 0.18) 0%, rgba(21, 30, 44, 0.95) 100%);
+      box-shadow: 0 0 10px rgba(0, 230, 118, 0.22);
+    }
+    .state-COOLDOWN {
+      border-color: #334155;
+      opacity: 0.78;
+    }
+    .state-OVERHEATED {
+      border-color: var(--crimson);
+      background: linear-gradient(180deg, rgba(255, 59, 92, 0.2) 0%, rgba(21, 30, 44, 0.95) 100%);
+    }
+
+    /* Mobile frame styling on desktop */
+    .android-frame {
+      box-shadow:
+        0 25px 60px -15px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(0, 240, 255, 0.18),
+        0 0 30px rgba(0, 240, 255, 0.06);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 p-3 sm:p-6">
+
+  <!-- ===================================================================== -->
+  <!-- LEFT / CENTER: ANDROID VERTICAL GAME VIEWPORT (430px)                 -->
+  <!-- ===================================================================== -->
+  <div class="android-frame w-full max-w-[430px] bg-[#0b1018] rounded-[28px] border border-slate-800 overflow-hidden flex flex-col shrink-0">
+    
+    <!-- Android Status & App Header -->
+    <div class="bg-[#0e1520] px-4 pt-3 pb-2.5 border-b border-slate-800/90 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+        <span class="mono font-bold tracking-wider text-sm text-cyan-300">PULSE//CIRCUIT</span>
+        <span class="mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">v0.4</span>
+      </div>
+      <div class="flex items-center gap-2 mono text-xs">
+        <span class="text-slate-400">CLK:<strong class="text-cyan-300">0.2s</strong></span>
+        <span class="text-slate-600">|</span>
+        <span class="text-slate-400">METHOD:<strong class="text-amber-300">C+P3</strong></span>
+      </div>
+    </div>
+
+    <!-- Battle Telemetry & Mode Strip -->
+    <div class="px-3.5 py-2 bg-[#111824] border-b border-slate-800/80 flex items-center justify-between gap-2 text-xs mono">
+      <div class="flex items-center gap-2.5">
+        <div>
+          <span class="text-[10px] text-slate-400 block">TIME</span>
+          <span id="hud-time" class="text-sm font-bold text-white">00.0s</span>
+        </div>
+        <div class="h-6 w-[1px] bg-slate-800"></div>
+        <div>
+          <span class="text-[10px] text-slate-400 block">SCAN</span>
+          <span id="hud-scan" class="text-sm font-bold text-cyan-300">#0</span>
+        </div>
+        <div class="h-6 w-[1px] bg-slate-800"></div>
+        <div>
+          <span class="text-[10px] text-slate-400 block">LAP(P3)</span>
+          <span id="hud-lap" class="text-sm font-bold text-emerald-300">0</span>
+        </div>
+        <div class="h-6 w-[1px] bg-slate-800"></div>
+        <div>
+          <span class="text-[10px] text-slate-400 block">NEXT_PTR</span>
+          <span id="hud-ptr" class="text-sm font-bold text-cyan-400">01</span>
+        </div>
+      </div>
+
+      <!-- Resource Mode Selector -->
+      <select id="select-res-mode" class="bg-slate-900 border border-slate-700 text-cyan-200 text-[11px] rounded-lg px-2 py-1.5 focus:outline-none focus:border-cyan-400">
+        <option value="1B" selected>1-B: Simple EN</option>
+        <option value="1A">1-A: EN Unlimited</option>
+        <option value="P2">Pri-2: EN+Volt+Heat</option>
+      </select>
+    </div>
+
+    <!-- Combatant Status (Player vs Enemy) -->
+    <div class="px-3.5 py-2.5 bg-[#0d131d] border-b border-slate-800/80 grid grid-cols-2 gap-3">
+      <!-- Player Hull & Shield -->
+      <div class="bg-[#121a27] p-2 rounded-xl border border-slate-800">
+        <div class="flex justify-between items-center text-[11px] mb-1">
+          <span class="font-semibold text-cyan-300">UNIT // PLAYER</span>
+          <span id="player-hp-text" class="mono text-slate-200">1000/1000</span>
+        </div>
+        <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden mb-1">
+          <div id="player-hp-bar" class="h-full bg-cyan-400 transition-all duration-150" style="width: 100%"></div>
+        </div>
+        <div class="flex justify-between items-center text-[10px] mono text-slate-400">
+          <span>SHIELD</span>
+          <span id="player-shd-text" class="text-sky-300">0</span>
+        </div>
+      </div>
+
+      <!-- Enemy Hull & Intent -->
+      <div class="bg-[#121a27] p-2 rounded-xl border border-slate-800">
+        <div class="flex justify-between items-center text-[11px] mb-1">
+          <span class="font-semibold text-rose-400">TARGET // DUMMY-AI</span>
+          <span id="enemy-hp-text" class="mono text-slate-200">1200/1200</span>
+        </div>
+        <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden mb-1">
+          <div id="enemy-hp-bar" class="h-full bg-rose-500 transition-all duration-150" style="width: 100%"></div>
+        </div>
+        <div class="flex justify-between items-center text-[10px] mono text-slate-400">
+          <span>ATK TICK (1.6s)</span>
+          <span id="enemy-atk-timer" class="text-rose-300">1.6s</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Circuit Resource Telemetry (EN, Scan BW, Voltage, Heat) -->
+    <div class="px-3.5 py-2.5 bg-[#111824] border-b border-slate-800 space-y-2">
+      <!-- Row 1: EN & Scan Bandwidth -->
+      <div class="grid grid-cols-12 gap-2.5 items-center">
+        <!-- EN Gauge -->
+        <div class="col-span-7">
+          <div class="flex justify-between items-baseline text-[11px] mono mb-0.5">
+            <span class="text-amber-300 font-semibold">EN <span class="text-[9px] text-slate-400">(+8/s)</span></span>
+            <span id="hud-en-text" class="text-white font-bold">100 / 100</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+            <div id="hud-en-bar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-100" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <!-- Scan Bandwidth Budget (Method C) -->
+        <div class="col-span-5 bg-slate-900/90 px-2.5 py-1 rounded-xl border border-slate-800">
+          <div class="flex justify-between items-center text-[10px] mono text-slate-400">
+            <span>SCAN BW</span>
+            <span id="hud-bw-text" class="text-cyan-300 font-bold">3 / 3</span>
+          </div>
+          <div id="hud-bw-pips" class="flex gap-1 mt-1">
+            <!-- Pips rendered dynamically -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 2: Voltage & Heat (Active in Priority 2 Preview, dimmed otherwise) -->
+      <div id="pri2-telemetry" class="grid grid-cols-2 gap-2.5 pt-1 border-t border-slate-800/70 transition-opacity">
+        <!-- Voltage -->
+        <div>
+          <div class="flex justify-between items-baseline text-[10px] mono mb-0.5">
+            <span class="text-violet-300 font-semibold">VOLT <span id="hud-volt-mult" class="text-slate-400">(x1.00)</span></span>
+            <span id="hud-volt-text" class="text-violet-200 font-bold">50V</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden relative">
+            <div class="absolute left-1/2 top-0 bottom-0 w-[1px] bg-white/40 z-10"></div>
+            <div id="hud-volt-bar" class="h-full bg-violet-500 transition-all duration-150" style="width: 50%"></div>
+          </div>
+        </div>
+
+        <!-- Heat -->
+        <div>
+          <div class="flex justify-between items-baseline text-[10px] mono mb-0.5">
+            <span class="text-rose-300 font-semibold">HEAT <span id="hud-heat-warn" class="hidden text-rose-400 animate-pulse">[OVERHEAT]</span></span>
+            <span id="hud-heat-text" class="text-rose-200 font-bold">0 / 100</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+            <div id="hud-heat-bar" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-150" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 16-Slot Circuit Board Section -->
+    <div class="p-3 bg-[#0b1018]">
+      <div class="flex items-center justify-between mb-2 px-0.5">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] font-semibold tracking-wide text-slate-300">16-SLOT CIRCUIT MATRIX</span>
+          <span class="mono text-[10px] text-cyan-400">(01 → 16 LOOP)</span>
+        </div>
+        <span class="text-[10px] text-slate-400">タップでチップ変更</span>
+      </div>
+
+      <!-- 4x4 Grid representing sequential slots 01 to 16 -->
+      <div id="board-grid" class="grid grid-cols-4 gap-1.5">
+        <!-- 16 Slot Cards injected via JS -->
+      </div>
+
+      <!-- Legend strip -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mt-2 px-1 text-[10px] mono text-slate-400">
+        <div class="flex items-center gap-2">
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm border border-cyan-400 bg-cyan-400/20"></span>PTR</span>
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-amber-400"></span>START</span>
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-emerald-400"></span>EXEC</span>
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-slate-600"></span>CD</span>
+        </div>
+        <span id="active-exec-count" class="text-emerald-300">PARALLEL: 0</span>
+      </div>
+    </div>
+
+    <!-- Primary Playback & Speed Controls (Android Thumb Zone) -->
+    <div class="px-3.5 py-2.5 bg-[#111824] border-t border-slate-800 flex items-center justify-between gap-1.5">
+      <button id="btn-play-pause" class="flex-1 py-2 px-3 rounded-xl font-semibold text-xs bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-1.5">
+        <span id="play-icon">▶</span>
+        <span id="play-label">RUN</span>
+      </button>
+
+      <button id="btn-step" title="0.2s（1スキャン分）進める" class="py-2 px-2.5 rounded-xl mono text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition">
+        +0.2s
+      </button>
+
+      <button id="btn-speed" class="py-2 px-2.5 rounded-xl mono text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+        1.0x
+      </button>
+
+      <button id="btn-reset" class="py-2 px-2.5 rounded-xl mono text-xs font-semibold bg-slate-800 hover:bg-rose-950/60 text-rose-300 border border-slate-700 transition">
+        RESET
+      </button>
+    </div>
+
+    <!-- Live Scan & Skip Diagnostic Log ("ANALYZE") -->
+    <div class="px-3.5 py-2.5 bg-[#090d14] border-t border-slate-800/90 flex-1 flex flex-col">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="mono text-[10px] font-semibold tracking-wider text-slate-400">SCAN TELEMETRY // ANALYZE LOG</span>
+        <span id="log-summary-badge" class="mono text-[10px] text-cyan-400">ACT: 0 | SKIP: 0</span>
+      </div>
+      <div id="scan-log" class="h-28 overflow-y-auto mono text-[10px] leading-relaxed space-y-1 pr-1 text-slate-300">
+        <div class="text-slate-500">Ready. Press RUN or +0.2s to execute CPU scan...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT / BOTTOM: EXPERIMENTATION & ANALYTICS INSPECTOR (FOR TESTING)   -->
+  <!-- ===================================================================== -->
+  <div class="w-full max-w-[430px] lg:max-w-[460px] bg-[#0e141f] rounded-[24px] border border-slate-800 p-4 space-y-4 shadow-2xl">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div>
+        <h2 class="text-sm font-bold text-white tracking-wide flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          検証パラメータ＆ボトルネック解析
+        </h2>
+        <p class="text-[11px] text-slate-400 mt-0.5">優先2（ENコスト比・帯域MAX_BW・電圧/熱）の実験用コントロール</p>
+      </div>
+    </div>
+
+    <!-- Preset Boards -->
+    <div>
+      <label class="block text-[11px] font-semibold text-slate-300 mb-1.5">テスト編成プリセット（16スロット）</label>
+      <div class="grid grid-cols-2 gap-2">
+        <button data-preset="BALANCED" class="preset-btn py-2 px-3 rounded-xl text-left bg-slate-900 hover:bg-slate-800 border border-cyan-500/50 text-xs transition">
+          <div class="font-semibold text-cyan-300">1. バランス混在</div>
+          <div class="text-[10px] text-slate-400">LIGHT / NORMAL / HEAVY</div>
+        </button>
+        <button data-preset="HEAVY_BOTTLENECK" class="preset-btn py-2 px-3 rounded-xl text-left bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs transition">
+          <div class="font-semibold text-rose-300">2. 重厚編成 (Step A課題)</div>
+          <div class="text-[10px] text-slate-400">HEAVY多め・EN枯渇検証</div>
+        </button>
+        <button data-preset="LIGHT_RUSH" class="preset-btn py-2 px-3 rounded-xl text-left bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs transition">
+          <div class="font-semibold text-emerald-300">3. 軽量連打 (Step B課題)</div>
+          <div class="text-[10px] text-slate-400">LIGHT主体・帯域MAX_BW検証</div>
+        </button>
+        <button data-preset="VOLT_HEAT" class="preset-btn py-2 px-3 rounded-xl text-left bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs transition">
+          <div class="font-semibold text-violet-300">4. 昇圧＆冷却サイクル</div>
+          <div class="text-[10px] text-slate-400">Pri-2 電圧倍率・熱管理</div>
+        </button>
+      </div>
+    </div>
+
+    <!-- Step A & Step B Tuning Parameters -->
+    <div class="bg-[#121a27] p-3 rounded-2xl border border-slate-800 space-y-3">
+      <div class="text-[11px] font-semibold text-amber-300 mono">TUNING // STEP A (EN) & STEP B (BW)</div>
+
+      <!-- Step A: EN Cost Ratio -->
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-slate-300">Step A: ENコスト比 (LIGHT / NORMAL / HEAVY)</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 mono text-[11px]">
+          <button data-encost="CURRENT" class="encost-btn py-1.5 px-2 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-200 font-semibold">
+            5 / 10 / 20
+          </button>
+          <button data-encost="FLAT" class="encost-btn py-1.5 px-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300">
+            8 / 10 / 12
+          </button>
+          <button data-encost="CYCLE" class="encost-btn py-1.5 px-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300">
+            6 / 12 / 18
+          </button>
+        </div>
+      </div>
+
+      <!-- Step B: MAX_BW Slider -->
+      <div>
+        <div class="flex justify-between text-xs mono mb-1">
+          <span class="text-slate-300">Step B: 1スキャン帯域上限 (MAX_BW)</span>
+          <span id="val-max-bw" class="text-cyan-300 font-bold">3</span>
+        </div>
+        <input id="slider-max-bw" type="range" min="1" max="6" value="3" class="w-full accent-cyan-400 cursor-pointer" />
+        <div class="flex justify-between text-[10px] mono text-slate-500">
+          <span>1 (厳格)</span>
+          <span>3 (暫定基準)</span>
+          <span>6 (緩和)</span>
+        </div>
+      </div>
+
+      <!-- EN Regen Slider -->
+      <div>
+        <div class="flex justify-between text-xs mono mb-1">
+          <span class="text-slate-300">EN自然回復速度 (/sec)</span>
+          <span id="val-en-regen" class="text-amber-300 font-bold">8.0 /s</span>
+        </div>
+        <input id="slider-en-regen" type="range" min="4" max="20" step="2" value="8" class="w-full accent-amber-400 cursor-pointer" />
+      </div>
+    </div>
+
+    <!-- Real-time Bottleneck & Activation Analytics -->
+    <div class="bg-[#121a27] p-3 rounded-2xl border border-slate-800 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-semibold text-emerald-300 mono">ANALYTICS // 起動シェア＆スキップ内訳</span>
+        <span id="stat-total-act" class="mono text-[11px] text-white font-bold">総起動: 0回</span>
+      </div>
+
+      <!-- Chip Tier Activation Share Bar -->
+      <div>
+        <div class="flex justify-between text-[10px] mono text-slate-400 mb-1">
+          <span id="share-light">LIGHT: 0%</span>
+          <span id="share-normal">NORMAL: 0%</span>
+          <span id="share-heavy">HEAVY: 0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden flex">
+          <div id="bar-share-light" class="bg-emerald-400 h-full transition-all" style="width: 0%"></div>
+          <div id="bar-share-normal" class="bg-cyan-400 h-full transition-all" style="width: 0%"></div>
+          <div id="bar-share-heavy" class="bg-amber-400 h-full transition-all" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Skip Reasons Breakdown -->
+      <div class="grid grid-cols-4 gap-1.5 pt-1 mono text-center">
+        <div class="bg-slate-900/90 p-1.5 rounded-lg border border-slate-800">
+          <div class="text-[9px] text-slate-400">SKIP_BUSY</div>
+          <div id="stat-skip-busy" class="text-xs font-bold text-slate-200">0</div>
+        </div>
+        <div class="bg-slate-900/90 p-1.5 rounded-lg border border-slate-800">
+          <div class="text-[9px] text-amber-400">SKIP_EN</div>
+          <div id="stat-skip-en" class="text-xs font-bold text-amber-300">0</div>
+        </div>
+        <div class="bg-slate-900/90 p-1.5 rounded-lg border border-slate-800">
+          <div class="text-[9px] text-cyan-400">SKIP_BW</div>
+          <div id="stat-skip-bw" class="text-xs font-bold text-cyan-300">0</div>
+        </div>
+        <div class="bg-slate-900/90 p-1.5 rounded-lg border border-slate-800">
+          <div class="text-[9px] text-rose-400">VOLT/HEAT</div>
+          <div id="stat-skip-vh" class="text-xs font-bold text-rose-300">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Chip Selector Modal / Quick Drawer (Triggered when clicking a slot) -->
+    <div id="slot-editor" class="bg-[#151f30] p-3 rounded-2xl border border-cyan-500/40 hidden">
+      <div class="flex items-center justify-between mb-2">
+        <span class="mono text-xs font-bold text-cyan-300">SLOT <span id="editor-slot-num">01</span> チップ入れ替え</span>
+        <button id="btn-close-editor" class="text-xs text-slate-400 hover:text-white px-2">✕</button>
+      </div>
+      <div id="chip-palette" class="grid grid-cols-2 gap-1.5 text-xs">
+        <!-- Chip options rendered dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- DETERMINISTIC SIMULATION ENGINE & UI CONTROLLER                       -->
+  <!-- ===================================================================== -->
+  <script>
+    // -----------------------------------------------------------------------
+    // 1. CHIP DEFINITIONS & PRESETS (Aligned with v0.4 & Priority 1/2 Specs)
+    // -----------------------------------------------------------------------
+    const EN_COST_PRESETS = {
+      CURRENT: { LIGHT: 5, NORMAL: 10, HEAVY: 20, EMPTY: 0 },
+      FLAT:    { LIGHT: 8, NORMAL: 10, HEAVY: 12, EMPTY: 0 },
+      CYCLE:   { LIGHT: 6, NORMAL: 12, HEAVY: 18, EMPTY: 0 }
+    };
+
+    const CHIP_CATALOG = {
+      LIGHT_ATK: {
+        id: 'LIGHT_ATK',
+        name: 'PULSE SHOT',
+        tier: 'LIGHT',
+        attr: 'PULSE',
+        badgeColor: 'text-emerald-300 bg-emerald-950/80 border-emerald-700/60',
+        startTime: 0.1,
+        execTime: 0.2,
+        cooldown: 1.0,
+        bw: 1,
+        damage: 45,
+        shield: 0,
+        voltDelta: -2,
+        heatDelta: 6,
+        minVolt: 0,
+        maxVolt: 100
+      },
+      NORMAL_PULSE: {
+        id: 'NORMAL_PULSE',
+        name: 'ECHO BEAM',
+        tier: 'NORMAL',
+        attr: 'ECHO',
+        badgeColor: 'text-cyan-300 bg-cyan-950/80 border-cyan-700/60',
+        startTime: 0.2,
+        execTime: 0.5,
+        cooldown: 2.0,
+        bw: 2,
+        damage: 115,
+        shield: 0,
+        voltDelta: -5,
+        heatDelta: 12,
+        minVolt: 20,
+        maxVolt: 100
+      },
+      HEAVY_CANNON: {
+        id: 'HEAVY_CANNON',
+        name: 'RAIL CANNON',
+        tier: 'HEAVY',
+        attr: 'BURST',
+        badgeColor: 'text-amber-300 bg-amber-950/80 border-amber-700/60',
+        startTime: 0.4,
+        execTime: 1.0,
+        cooldown: 3.5,
+        bw: 3,
+        damage: 290,
+        shield: 0,
+        voltDelta: -12,
+        heatDelta: 24,
+        minVolt: 40, // Requires decent voltage in Pri-2 mode
+        maxVolt: 100
+      },
+      SHIELD_GEN: {
+        id: 'SHIELD_GEN',
+        name: 'AEGIS WALL',
+        tier: 'NORMAL',
+        attr: 'SHIELD',
+        badgeColor: 'text-sky-300 bg-sky-950/80 border-sky-700/60',
+        startTime: 0.2,
+        execTime: 0.6,
+        cooldown: 2.2,
+        bw: 2,
+        damage: 0,
+        shield: 95,
+        voltDelta: -4,
+        heatDelta: 8,
+        minVolt: 0,
+        maxVolt: 100
+      },
+      VOLT_BOOST: {
+        id: 'VOLT_BOOST',
+        name: 'STEP-UP +25V',
+        tier: 'LIGHT',
+        attr: 'VOLT',
+        badgeColor: 'text-violet-300 bg-violet-950/80 border-violet-700/60',
+        startTime: 0.1,
+        execTime: 0.3,
+        cooldown: 1.4,
+        bw: 1,
+        damage: 0,
+        shield: 0,
+        voltDelta: +25,
+        heatDelta: 10,
+        minVolt: 0,
+        maxVolt: 100
+      },
+      COOL_SINK: {
+        id: 'COOL_SINK',
+        name: 'CRYO VENT',
+        tier: 'LIGHT',
+        attr: 'COOL',
+        badgeColor: 'text-teal-300 bg-teal-950/80 border-teal-700/60',
+        startTime: 0.1,
+        execTime: 0.3,
+        cooldown: 1.5,
+        bw: 1,
+        damage: 0,
+        shield: 0,
+        voltDelta: 0,
+        heatDelta: -28,
+        minVolt: 0,
+        maxVolt: 100
+      },
+      EMPTY: {
+        id: 'EMPTY',
+        name: 'EMPTY',
+        tier: 'EMPTY',
+        attr: 'NONE',
+        badgeColor: 'text-slate-500 bg-slate-900 border-slate-800',
+        startTime: 0,
+        execTime: 0,
+        cooldown: 0,
+        bw: 0,
+        damage: 0,
+        shield: 0,
+        voltDelta: 0,
+        heatDelta: 0,
+        minVolt: 0,
+        maxVolt: 100
+      }
+    };
+
+    const BOARD_PRESETS = {
+      BALANCED: [
+        'LIGHT_ATK', 'NORMAL_PULSE', 'SHIELD_GEN', 'HEAVY_CANNON',
+        'LIGHT_ATK', 'VOLT_BOOST', 'NORMAL_PULSE', 'EMPTY',
+        'LIGHT_ATK', 'COOL_SINK', 'NORMAL_PULSE', 'HEAVY_CANNON',
+        'LIGHT_ATK', 'SHIELD_GEN', 'NORMAL_PULSE', 'EMPTY'
+      ],
+      HEAVY_BOTTLENECK: [
+        'HEAVY_CANNON', 'HEAVY_CANNON', 'NORMAL_PULSE', 'SHIELD_GEN',
+        'HEAVY_CANNON', 'LIGHT_ATK', 'HEAVY_CANNON', 'NORMAL_PULSE',
+        'HEAVY_CANNON', 'SHIELD_GEN', 'NORMAL_PULSE', 'HEAVY_CANNON',
+        'LIGHT_ATK', 'NORMAL_PULSE', 'HEAVY_CANNON', 'COOL_SINK'
+      ],
+      LIGHT_RUSH: [
+        'LIGHT_ATK', 'LIGHT_ATK', 'LIGHT_ATK', 'VOLT_BOOST',
+        'LIGHT_ATK', 'LIGHT_ATK', 'SHIELD_GEN', 'LIGHT_ATK',
+        'LIGHT_ATK', 'COOL_SINK', 'LIGHT_ATK', 'LIGHT_ATK',
+        'LIGHT_ATK', 'NORMAL_PULSE', 'LIGHT_ATK', 'LIGHT_ATK'
+      ],
+      VOLT_HEAT: [
+        'VOLT_BOOST', 'VOLT_BOOST', 'HEAVY_CANNON', 'COOL_SINK',
+        'LIGHT_ATK', 'VOLT_BOOST', 'NORMAL_PULSE', 'HEAVY_CANNON',
+        'COOL_SINK', 'SHIELD_GEN', 'VOLT_BOOST', 'HEAVY_CANNON',
+        'COOL_SINK', 'LIGHT_ATK', 'NORMAL_PULSE', 'COOL_SINK'
+      ]
+    };
+
+    // -----------------------------------------------------------------------
+    // 2. SIMULATION STATE (0.1s Deterministic Step, 0.2s CPU Scan Clock)
+    // -----------------------------------------------------------------------
+    const state = {
+      running: false,
+      speed: 1.0,
+      simTime: 0.0,         // In seconds (0.1s resolution)
+      tickCount: 0,         // Integer count of 0.1s ticks
+      scanCount: 0,
+      ptr: 1,               // 1..16 (P3 Pointer: next scan start slot)
+      ptrStepAccum: 0,      // Cumulative forward steps for lap_count
+      lapCount: 0,
+
+      // Config parameters
+      resMode: '1B',        // '1A' (Unlimited EN), '1B' (Simple EN), 'P2' (EN + Volt + Heat)
+      enCostPreset: 'CURRENT',
+      maxBw: 3,
+      enRegen: 8.0,
+
+      // Resources
+      en: 100.0,
+      maxEn: 100.0,
+      lastScanBwUsed: 0,
+      voltage: 50.0,        // 0..100V, nominal 50V
+      heat: 0.0,            // 0..100, >=100 triggers OVERHEATED until <70
+      overheated: false,
+
+      // Combatants
+      playerHp: 1000,
+      playerMaxHp: 1000,
+      playerShield: 0,
+      enemyHp: 1200,
+      enemyMaxHp: 1200,
+      enemyAtkCooldown: 1.6,
+
+      // 16 Slots
+      slots: [],
+
+      // Analytics
+      stats: {
+        totalActivations: 0,
+        byTier: { LIGHT: 0, NORMAL: 0, HEAVY: 0 },
+        skips: { BUSY: 0, EN: 0, BW: 0, VH: 0, EMPTY: 0 }
+      },
+
+      selectedSlotIndex: null
+    };
+
+    function getEnCost(chip) {
+      if (state.resMode === '1A' || chip.tier === 'EMPTY') return 0;
+      return EN_COST_PRESETS[state.enCostPreset][chip.tier] || 0;
+    }
+
+    function getVoltageMultiplier() {
+      if (state.resMode !== 'P2') return 1.0;
+      // v0.4 Pri-2 sample curve: 50V = 1.0x, 100V = 1.4x, 0V = 0.6x
+      return Math.max(0.5, 1.0 + 0.4 * ((state.voltage - 50) / 50));
+    }
+
+    function loadPreset(presetKey) {
+      const list = BOARD_PRESETS[presetKey] || BOARD_PRESETS.BALANCED;
+      state.slots = list.map((chipId, idx) => ({
+        index: idx + 1,
+        chipId: chipId,
+        status: 'IDLE', // IDLE | STARTING | EXECUTING | COOLDOWN
+        timer: 0.0,
+        duration: 0.0,
+        flashSkip: null,
+        flashTimer: 0,
+        activations: 0
+      }));
+      resetSimulation(false);
+    }
+
+    function resetSimulation(keepBoard = true) {
+      state.running = false;
+      state.simTime = 0.0;
+      state.tickCount = 0;
+      state.scanCount = 0;
+      state.ptr = 1;
+      state.ptrStepAccum = 0;
+      state.lapCount = 0;
+
+      state.en = 100.0;
+      state.lastScanBwUsed = 0;
+      state.voltage = 50.0;
+      state.heat = 0.0;
+      state.overheated = false;
+
+      state.playerHp = 1000;
+      state.playerShield = 0;
+      state.enemyHp = 1200;
+      state.enemyAtkCooldown = 1.6;
+
+      state.stats = {
+        totalActivations: 0,
+        byTier: { LIGHT: 0, NORMAL: 0, HEAVY: 0 },
+        skips: { BUSY: 0, EN: 0, BW: 0, VH: 0, EMPTY: 0 }
+      };
+
+      if (keepBoard) {
+        state.slots.forEach(s => {
+          s.status = 'IDLE';
+          s.timer = 0.0;
+          s.duration = 0.0;
+          s.flashSkip = null;
+          s.flashTimer = 0;
+          s.activations = 0;
+        });
+      }
+
+      const logEl = document.getElementById('scan-log');
+      logEl.innerHTML = `<div class="text-slate-500">[00.0s] Simulation reset. PTR initialized at SLOT 01.</div>`;
+      updatePlayButtonUI();
+      renderAll();
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. CORE 0.1s TICK & 0.2s CPU SCAN (METHOD C + POINTER P3)
+    // -----------------------------------------------------------------------
+    function stepSimulationTick() {
+      const dt = 0.1;
+      state.tickCount += 1;
+      state.simTime = Number((state.tickCount * dt).toFixed(1));
+
+      // 1. Passive resource updates (EN regen, Heat dissipation, Voltage drift)
+      if (state.resMode !== '1A') {
+        state.en = Math.min(state.maxEn, state.en + state.enRegen * dt);
+      } else {
+        state.en = state.maxEn;
+      }
+
+      if (state.resMode === 'P2') {
+        // Passive cooling (-4 heat/sec) & slight voltage normalization toward 50V
+        state.heat = Math.max(0, state.heat - 4.0 * dt);
+        if (state.overheated && state.heat < 70) {
+          state.overheated = false;
+          appendLog(`[${state.simTime.toFixed(1)}s] <span class="text-emerald-400">COOLING COMPLETE: Overheat cleared (<70).</span>`);
+        }
+        if (state.voltage > 50) state.voltage = Math.max(50, state.voltage - 1.5 * dt);
+        if (state.voltage < 50) state.voltage = Math.min(50, state.voltage + 1.5 * dt);
+      }
+
+      // 2. State transitions BEFORE CPU scan (Per v0.4 & Priority 1 Spec)
+      state.slots.forEach(slot => {
+        if (slot.flashTimer > 0) {
+          slot.flashTimer = Math.max(0, Number((slot.flashTimer - dt).toFixed(1)));
+          if (slot.flashTimer === 0) slot.flashSkip = null;
+        }
+
+        const chip = CHIP_CATALOG[slot.chipId];
+        if (slot.status === 'IDLE' || chip.tier === 'EMPTY') return;
+
+        slot.timer = Number((slot.timer - dt).toFixed(1));
+        if (slot.timer <= 0) {
+          if (slot.status === 'STARTING') {
+            // Transition STARTING -> EXECUTING and apply chip effect
+            slot.status = 'EXECUTING';
+            slot.timer = chip.execTime;
+            slot.duration = chip.execTime;
+            triggerChipEffect(slot, chip);
+          } else if (slot.status === 'EXECUTING') {
+            // Transition EXECUTING -> COOLDOWN
+            slot.status = 'COOLDOWN';
+            slot.timer = chip.cooldown;
+            slot.duration = chip.cooldown;
+          } else if (slot.status === 'COOLDOWN') {
+            // Transition COOLDOWN -> IDLE
+            slot.status = 'IDLE';
+            slot.timer = 0;
+            slot.duration = 0;
+          }
+        }
+      });
+
+      // 3. Enemy dummy periodic attack (every 1.6s)
+      state.enemyAtkCooldown = Number((state.enemyAtkCooldown - dt).toFixed(1));
+      if (state.enemyAtkCooldown <= 0) {
+        state.enemyAtkCooldown = 1.6;
+        const incoming = 55;
+        const absorbed = Math.min(state.playerShield, incoming);
+        state.playerShield -= absorbed;
+        const hullDmg = incoming - absorbed;
+        state.playerHp = Math.max(0, state.playerHp - hullDmg);
+      }
+
+      // 4. CPU Scan Clock every 0.2s (even tickCount: 2, 4, 6...)
+      if (state.tickCount % 2 === 0) {
+        runCpuScan();
+      }
+
+      // Stop if battle decided or 30.0s reached
+      if (state.simTime >= 30.0 || state.enemyHp <= 0 || state.playerHp <= 0) {
+        state.running = false;
+        updatePlayButtonUI();
+        const outcome = state.enemyHp <= 0 ? 'TARGET DESTROYED' : (state.playerHp <= 0 ? 'UNIT OFFLINE' : '30.0s TIME LIMIT');
+        appendLog(`[${state.simTime.toFixed(1)}s] <span class="text-cyan-300 font-bold">=== SIMULATION END (${outcome}) ===</span>`);
+      }
+    }
+
+    function triggerChipEffect(slot, chip) {
+      const vMult = getVoltageMultiplier();
+      if (chip.damage > 0) {
+        const dmg = Math.round(chip.damage * vMult);
+        state.enemyHp = Math.max(0, state.enemyHp - dmg);
+      }
+      if (chip.shield > 0) {
+        const shd = Math.round(chip.shield * vMult);
+        state.playerShield += shd;
+      }
+      if (state.resMode === 'P2') {
+        state.voltage = Math.min(100, Math.max(0, state.voltage + chip.voltDelta));
+        state.heat = Math.min(100, Math.max(0, state.heat + chip.heatDelta));
+        if (state.heat >= 100 && !state.overheated) {
+          state.overheated = true;
+          appendLog(`[${state.simTime.toFixed(1)}s] <span class="text-rose-400 font-bold">⚠ THERMAL OVERHEAT (100)! Activation locked until <70.</span>`);
+        }
+      }
+    }
+
+    function runCpuScan() {
+      state.scanCount += 1;
+      let remainingBw = state.maxBw;
+      const startPtr = state.ptr;
+      let lastActivatedSlot = null;
+      const scanEvents = [];
+
+      // Evaluate up to 16 slots starting from current PTR in circular order
+      for (let offset = 0; offset < 16; offset++) {
+        const slotNum = ((startPtr - 1 + offset) % 16) + 1;
+        const slot = state.slots[slotNum - 1];
+        const chip = CHIP_CATALOG[slot.chipId];
+        const sLabel = String(slotNum).padStart(2, '0');
+
+        // Check 1: Empty slot
+        if (chip.tier === 'EMPTY') {
+          state.stats.skips.EMPTY += 1;
+          continue;
+        }
+
+        // Check 2: Busy (Not IDLE)
+        if (slot.status !== 'IDLE') {
+          state.stats.skips.BUSY += 1;
+          setSlotSkipFlash(slot, 'BUSY');
+          continue;
+        }
+
+        // Check 3: Priority 2 Voltage & Heat checks
+        if (state.resMode === 'P2') {
+          if (state.overheated) {
+            state.stats.skips.VH += 1;
+            setSlotSkipFlash(slot, 'HEAT');
+            scanEvents.push(`<span class="text-rose-400">SKIP ${sLabel}(HEAT)</span>`);
+            continue;
+          }
+          if (state.voltage < chip.minVolt) {
+            state.stats.skips.VH += 1;
+            setSlotSkipFlash(slot, 'VOLT');
+            scanEvents.push(`<span class="text-violet-400">SKIP ${sLabel}(LOW_V)</span>`);
+            continue;
+          }
+        }
+
+        // Check 4: EN cost check (1-B & Pri-2)
+        const enCost = getEnCost(chip);
+        if (state.resMode !== '1A' && state.en < enCost) {
+          state.stats.skips.EN += 1;
+          setSlotSkipFlash(slot, 'EN');
+          scanEvents.push(`<span class="text-amber-400">SKIP ${sLabel}(EN)</span>`);
+          continue;
+        }
+
+        // Check 5: Method C Bandwidth Budget check
+        if (remainingBw < chip.bw) {
+          state.stats.skips.BW += 1;
+          setSlotSkipFlash(slot, 'BW');
+          scanEvents.push(`<span class="text-cyan-400">SKIP ${sLabel}(BW)</span>`);
+          if (remainingBw === 0) break;
+          continue;
+        }
+
+        // ACTIVATION SUCCESS!
+        if (state.resMode !== '1A') {
+          state.en = Number((state.en - enCost).toFixed(1));
+        }
+        remainingBw -= chip.bw;
+        slot.status = 'STARTING';
+        slot.timer = chip.startTime;
+        slot.duration = chip.startTime;
+        slot.activations += 1;
+        slot.flashSkip = null;
+
+        lastActivatedSlot = slotNum;
+        state.stats.totalActivations += 1;
+        state.stats.byTier[chip.tier] += 1;
+
+        scanEvents.push(`<span class="text-emerald-300 font-semibold">ACT ${sLabel}[${chip.tier[0]}]</span>`);
+      }
+
+      state.lastScanBwUsed = state.maxBw - remainingBw;
+
+      // Update P3 Pointer: (lastActivatedSlot % 16) + 1, or keep PTR if 0 activated
+      if (lastActivatedSlot !== null) {
+        const nextPtr = (lastActivatedSlot % 16) + 1;
+        const forwardDist = ((nextPtr - startPtr + 16) % 16) || 16;
+        state.ptrStepAccum += forwardDist;
+        state.lapCount = Math.floor(state.ptrStepAccum / 16);
+        state.ptr = nextPtr;
+      }
+
+      const startStr = String(startPtr).padStart(2, '0');
+      const nextStr = String(state.ptr).padStart(2, '0');
+      const detailStr = scanEvents.length > 0 ? scanEvents.join(', ') : '<span class="text-slate-500">IDLE SCAN (no ready chip)</span>';
+      appendLog(`[${state.simTime.toFixed(1)}s] <span class="text-slate-400">S#${state.scanCount} P:${startStr}→${nextStr}</span> | ${detailStr}`);
+    }
+
+    function setSlotSkipFlash(slot, reason) {
+      slot.flashSkip = reason;
+      slot.flashTimer = 0.4;
+    }
+
+    function appendLog(htmlLine) {
+      const logEl = document.getElementById('scan-log');
+      const div = document.createElement('div');
+      div.innerHTML = htmlLine;
+      logEl.appendChild(div);
+      while (logEl.children.length > 45) {
+        logEl.removeChild(logEl.firstChild);
+      }
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. UI RENDERING & INTERACTION HANDLERS
+    // -----------------------------------------------------------------------
+    function renderAll() {
+      // Telemetry HUD
+      document.getElementById('hud-time').textContent = `${state.simTime.toFixed(1).padStart(4, '0')}s`;
+      document.getElementById('hud-scan').textContent = `#${state.scanCount}`;
+      document.getElementById('hud-lap').textContent = `${state.lapCount}`;
+      document.getElementById('hud-ptr').textContent = String(state.ptr).padStart(2, '0');
+
+      // Combatants
+      document.getElementById('player-hp-text').textContent = `${state.playerHp}/${state.playerMaxHp}`;
+      document.getElementById('player-hp-bar').style.width = `${(state.playerHp / state.playerMaxHp) * 100}%`;
+      document.getElementById('player-shd-text').textContent = `${state.playerShield}`;
+
+      document.getElementById('enemy-hp-text').textContent = `${state.enemyHp}/${state.enemyMaxHp}`;
+      document.getElementById('enemy-hp-bar').style.width = `${(state.enemyHp / state.enemyMaxHp) * 100}%`;
+      document.getElementById('enemy-atk-timer').textContent = `${state.enemyAtkCooldown.toFixed(1)}s`;
+
+      // EN & Bandwidth
+      if (state.resMode === '1A') {
+        document.getElementById('hud-en-text').textContent = `∞ (1-A)`;
+        document.getElementById('hud-en-bar').style.width = `100%`;
+      } else {
+        document.getElementById('hud-en-text').textContent = `${Math.floor(state.en)} / ${state.maxEn}`;
+        document.getElementById('hud-en-bar').style.width = `${(state.en / state.maxEn) * 100}%`;
+      }
+
+      const remBw = Math.max(0, state.maxBw - state.lastScanBwUsed);
+      document.getElementById('hud-bw-text').textContent = `${remBw} / ${state.maxBw}`;
+      const pipsEl = document.getElementById('hud-bw-pips');
+      pipsEl.innerHTML = '';
+      for (let i = 0; i < state.maxBw; i++) {
+        const pip = document.createElement('span');
+        pip.className = `h-1.5 flex-1 rounded-full ${i < remBw ? 'bg-cyan-400' : 'bg-slate-700'}`;
+        pipsEl.appendChild(pip);
+      }
+
+      // Priority 2 Voltage & Heat
+      const pri2El = document.getElementById('pri2-telemetry');
+      pri2El.style.opacity = state.resMode === 'P2' ? '1' : '0.35';
+      const vMult = getVoltageMultiplier();
+      document.getElementById('hud-volt-text').textContent = `${Math.round(state.voltage)}V`;
+      document.getElementById('hud-volt-mult').textContent = `(x${vMult.toFixed(2)})`;
+      document.getElementById('hud-volt-bar').style.width = `${state.voltage}%`;
+
+      document.getElementById('hud-heat-text').textContent = `${Math.round(state.heat)} / 100`;
+      document.getElementById('hud-heat-bar').style.width = `${state.heat}%`;
+      document.getElementById('hud-heat-warn').classList.toggle('hidden', !state.overheated);
+
+      // Render 16-Slot Grid
+      const gridEl = document.getElementById('board-grid');
+      gridEl.innerHTML = '';
+      let parallelExec = 0;
+
+      state.slots.forEach(slot => {
+        const chip = CHIP_CATALOG[slot.chipId];
+        if (slot.status === 'EXECUTING') parallelExec++;
+
+        const isPtr = state.ptr === slot.index;
+        const isSelected = state.selectedSlotIndex === slot.index;
+        const enCost = getEnCost(chip);
+
+        let progressPct = 0;
+        if (slot.duration > 0 && slot.status !== 'IDLE') {
+          progressPct = Math.max(0, Math.min(100, ((slot.duration - slot.timer) / slot.duration) * 100));
+        }
+
+        let barColor = 'bg-slate-700';
+        if (slot.status === 'STARTING') barColor = 'bg-amber-400';
+        if (slot.status === 'EXECUTING') barColor = 'bg-emerald-400';
+        if (slot.status === 'COOLDOWN') barColor = 'bg-slate-500';
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `relative text-left p-1.5 rounded-xl border bg-[#151e2c] transition flex flex-col justify-between min-h-[76px] state-${slot.status} ${isPtr ? 'ptr-active' : 'border-slate-800'} ${isSelected ? 'ring-2 ring-amber-400' : ''}`;
+        card.onclick = () => openSlotEditor(slot.index);
+
+        const slotNumStr = String(slot.index).padStart(2, '0');
+
+        if (chip.tier === 'EMPTY') {
+          card.innerHTML = `
+            <div class="flex items-center justify-between w-full mono text-[10px]">
+              <span class="font-bold ${isPtr ? 'text-cyan-300' : 'text-slate-500'}">${slotNumStr}</span>
+              ${isPtr ? '<span class="text-[8px] px-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">PTR</span>' : ''}
+            </div>
+            <div class="my-auto text-center mono text-[10px] text-slate-600">-- EMPTY --</div>
+            <div class="h-1 w-full bg-slate-900 rounded-full"></div>
+          `;
+        } else {
+          // Skip badge overlay if recently skipped
+          let skipBadgeHtml = '';
+          if (slot.flashSkip && slot.status === 'IDLE') {
+            const skipColors = {
+              EN: 'bg-amber-500/90 text-slate-950',
+              BW: 'bg-cyan-400/90 text-slate-950',
+              VOLT: 'bg-violet-500 text-white',
+              HEAT: 'bg-rose-500 text-white',
+              BUSY: 'bg-slate-700 text-slate-200'
+            };
+            if (slot.flashSkip !== 'BUSY') {
+              skipBadgeHtml = `<span class="absolute -top-1.5 right-1 mono text-[8px] font-bold px-1 rounded shadow ${skipColors[slot.flashSkip] || 'bg-slate-700'}">SKIP:${slot.flashSkip}</span>`;
+            }
+          }
+
+          card.innerHTML = `
+            ${skipBadgeHtml}
+            <div class="flex items-center justify-between w-full mono text-[10px]">
+              <span class="font-bold ${isPtr ? 'text-cyan-300' : 'text-slate-400'}">${slotNumStr}</span>
+              <span class="text-[8px] px-1 rounded border ${chip.badgeColor}">${chip.tier[0]}</span>
+            </div>
+            <div class="my-0.5">
+              <div class="text-[10px] font-semibold text-slate-100 truncate leading-tight">${chip.name}</div>
+              <div class="mono text-[9px] text-slate-400 flex items-center justify-between mt-0.5">
+                <span class="text-amber-300/90">${state.resMode === '1A' ? '0EN' : enCost + 'EN'}</span>
+                <span class="text-cyan-300/90">${chip.bw}BW</span>
+              </div>
+            </div>
+            <div class="w-full">
+              <div class="flex justify-between mono text-[8px] text-slate-400 mb-0.5">
+                <span>${slot.status === 'IDLE' ? 'READY' : slot.status.slice(0, 4)}</span>
+                <span>${slot.status === 'IDLE' ? '×' + slot.activations : slot.timer.toFixed(1) + 's'}</span>
+              </div>
+              <div class="w-full h-1 bg-slate-900 rounded-full overflow-hidden">
+                <div class="${barColor} h-full transition-all duration-100" style="width: ${progressPct}%"></div>
+              </div>
+            </div>
+          `;
+        }
+        gridEl.appendChild(card);
+      });
+
+      document.getElementById('active-exec-count').textContent = `PARALLEL: ${parallelExec}`;
+
+      // Analytics Panel Updates
+      const totalAct = state.stats.totalActivations;
+      const totalSkips = state.stats.skips.BUSY + state.stats.skips.EN + state.stats.skips.BW + state.stats.skips.VH;
+      document.getElementById('log-summary-badge').textContent = `ACT: ${totalAct} | SKIP: ${totalSkips}`;
+      document.getElementById('stat-total-act').textContent = `総起動: ${totalAct}回`;
+
+      const pLight = totalAct ? Math.round((state.stats.byTier.LIGHT / totalAct) * 100) : 0;
+      const pNormal = totalAct ? Math.round((state.stats.byTier.NORMAL / totalAct) * 100) : 0;
+      const pHeavy = totalAct ? Math.max(0, 100 - pLight - pNormal) : 0;
+
+      document.getElementById('share-light').textContent = `LIGHT: ${pLight}%`;
+      document.getElementById('share-normal').textContent = `NORMAL: ${pNormal}%`;
+      document.getElementById('share-heavy').textContent = `HEAVY: ${pHeavy}%`;
+
+      document.getElementById('bar-share-light').style.width = `${pLight}%`;
+      document.getElementById('bar-share-normal').style.width = `${pNormal}%`;
+      document.getElementById('bar-share-heavy').style.width = `${pHeavy}%`;
+
+      document.getElementById('stat-skip-busy').textContent = state.stats.skips.BUSY;
+      document.getElementById('stat-skip-en').textContent = state.stats.skips.EN;
+      document.getElementById('stat-skip-bw').textContent = state.stats.skips.BW;
+      document.getElementById('stat-skip-vh').textContent = state.stats.skips.VH;
+    }
+
+    // Slot Chip Editor
+    function openSlotEditor(slotNum) {
+      state.selectedSlotIndex = slotNum;
+      const editor = document.getElementById('slot-editor');
+      editor.classList.remove('hidden');
+      document.getElementById('editor-slot-num').textContent = String(slotNum).padStart(2, '0');
+
+      const palette = document.getElementById('chip-palette');
+      palette.innerHTML = '';
+
+      Object.values(CHIP_CATALOG).forEach(chip => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const enCost = getEnCost(chip);
+        btn.className = 'p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left transition flex items-center justify-between';
+        btn.innerHTML = `
+          <div>
+            <div class="font-semibold text-slate-200 text-[11px]">${chip.name}</div>
+            <div class="mono text-[9px] text-slate-400">${chip.tier} | ${enCost}EN / ${chip.bw}BW</div>
+          </div>
+          <span class="mono text-[9px] px-1.5 py-0.5 rounded border ${chip.badgeColor}">${chip.attr}</span>
+        `;
+        btn.onclick = () => {
+          const targetSlot = state.slots[slotNum - 1];
+          targetSlot.chipId = chip.id;
+          targetSlot.status = 'IDLE';
+          targetSlot.timer = 0;
+          targetSlot.duration = 0;
+          renderAll();
+        };
+        palette.appendChild(btn);
+      });
+
+      renderAll();
+    }
+
+    function updatePlayButtonUI() {
+      const btn = document.getElementById('btn-play-pause');
+      const icon = document.getElementById('play-icon');
+      const label = document.getElementById('play-label');
+      if (state.running) {
+        btn.className = 'flex-1 py-2 px-3 rounded-xl font-semibold text-xs bg-amber-400 hover:bg-amber-300 text-slate-950 transition shadow-lg shadow-amber-400/20 flex items-center justify-center gap-1.5';
+        icon.textContent = '❚❚';
+        label.textContent = 'PAUSE';
+      } else {
+        btn.className = 'flex-1 py-2 px-3 rounded-xl font-semibold text-xs bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-1.5';
+        icon.textContent = '▶';
+        label.textContent = 'RUN';
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. EVENT LISTENERS & ANIMATION LOOP
+    // -----------------------------------------------------------------------
+    document.getElementById('btn-play-pause').addEventListener('click', () => {
+      if (state.simTime >= 30.0 || state.enemyHp <= 0 || state.playerHp <= 0) {
+        resetSimulation(true);
+      }
+      state.running = !state.running;
+      updatePlayButtonUI();
+    });
+
+    document.getElementById('btn-step').addEventListener('click', () => {
+      state.running = false;
+      updatePlayButtonUI();
+      // Advance 2 ticks = 0.2s (1 full CPU scan cycle)
+      stepSimulationTick();
+      if (state.simTime < 30.0 && state.enemyHp > 0 && state.playerHp > 0) {
+        stepSimulationTick();
+      }
+      renderAll();
+    });
+
+    document.getElementById('btn-speed').addEventListener('click', (e) => {
+      const speeds = [1.0, 0.5, 2.0];
+      const nextIdx = (speeds.indexOf(state.speed) + 1) % speeds.length;
+      state.speed = speeds[nextIdx];
+      e.target.textContent = `${state.speed.toFixed(1)}x`;
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => resetSimulation(true));
+
+    document.getElementById('select-res-mode').addEventListener('change', (e) => {
+      state.resMode = e.target.value;
+      renderAll();
+    });
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('border-cyan-500/50'));
+        btn.classList.add('border-cyan-500/50');
+        loadPreset(btn.dataset.preset);
+      });
+    });
+
+    document.querySelectorAll('.encost-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.encost-btn').forEach(b => {
+          b.className = 'encost-btn py-1.5 px-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-300';
+        });
+        btn.className = 'encost-btn py-1.5 px-2 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-200 font-semibold';
+        state.enCostPreset = btn.dataset.encost;
+        renderAll();
+      });
+    });
+
+    document.getElementById('slider-max-bw').addEventListener('input', (e) => {
+      state.maxBw = Number(e.target.value);
+      document.getElementById('val-max-bw').textContent = state.maxBw;
+      renderAll();
+    });
+
+    document.getElementById('slider-en-regen').addEventListener('input', (e) => {
+      state.enRegen = Number(e.target.value);
+      document.getElementById('val-en-regen').textContent = `${state.enRegen.toFixed(1)} /s`;
+    });
+
+    document.getElementById('btn-close-editor').addEventListener('click', () => {
+      state.selectedSlotIndex = null;
+      document.getElementById('slot-editor').classList.add('hidden');
+      renderAll();
+    });
+
+    // Decoupled 60fps render / 0.1s deterministic physics accumulator
+    let lastFrameTime = performance.now();
+    let accumulator = 0;
+
+    function mainLoop(now) {
+      const elapsedSec = (now - lastFrameTime) / 1000;
+      lastFrameTime = now;
+
+      if (state.running) {
+        accumulator += elapsedSec * state.speed;
+        while (accumulator >= 0.1 && state.running) {
+          stepSimulationTick();
+          accumulator -= 0.1;
+        }
+        renderAll();
+      }
+
+      requestAnimationFrame(mainLoop);
+    }
+
+    // Boot
+    window.addEventListener('load', () => {
+      loadPreset('BALANCED');
+      requestAnimationFrame(mainLoop);
+    });
+  </script>
+</body>
+</html>
