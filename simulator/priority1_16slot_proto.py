@@ -46,6 +46,8 @@ class Config:
     # 既定値は優先1と同一で、既存の検証結果・テストには影響しない
     en_costs: object = None              # dict: 種別 -> ENコスト（0.1単位）。None = CHIP_TYPES の値
     en_regen_per_tick: int = EN_REGEN_PER_TICK   # 0.1秒あたりのEN回復（0.1単位）
+    # 優先2 Step B 拡張（2026-12-16）：帯域コストを設定可能化。既定値は現行1/2/3
+    bw_costs: object = None              # dict: 種別 -> 帯域コスト。None = CHIP_TYPES の値
 
     def label(self):
         en = "1-A" if self.en_mode == "UNLIMITED" else "1-B"
@@ -84,6 +86,7 @@ class Result:
     skip_state: dict = field(default_factory=lambda: {STARTING: 0, EXECUTING: 0, COOLDOWN: 0})
     skip_en: int = 0
     skip_bw: int = 0
+    bw_used_total: int = 0   # 全スキャンで実際に消費した帯域予算の合計（Step B）
     skip_empty: int = 0
     idle_scan_count: int = 0
     end_state_count: dict = field(default_factory=dict)
@@ -103,6 +106,11 @@ def run(cfg: Config) -> Result:
         if cfg.en_costs is not None:
             return cfg.en_costs[kind]
         return CHIP_TYPES[kind][4]
+
+    def bw_of(kind):
+        if cfg.bw_costs is not None:
+            return cfg.bw_costs[kind]
+        return CHIP_TYPES[kind][3]
 
     chips = []
     for kind in cfg.board:
@@ -203,7 +211,8 @@ def run(cfg: Config) -> Result:
                         bw_left=(bw_left if cfg.activation == "C" else None))
                     continue
                 ch = chips[i]
-                _s, _e, _c, bw, _default_cost = CHIP_TYPES[kind]
+                _s, _e, _c, _default_bw, _default_cost = CHIP_TYPES[kind]
+                bw = bw_of(kind)
                 cost = cost_of(kind)
                 if ch.state != IDLE:
                     res.skip_state[ch.state] += 1
@@ -245,6 +254,7 @@ def run(cfg: Config) -> Result:
 
             if activations_this_scan == 0:
                 res.idle_scan_count += 1
+            res.bw_used_total += cfg.max_bw - bw_left
 
             # ポインタ更新（P3：評価順で最後に起動したスロットの次）
             if cfg.pointer == "P3" and last_act_u is not None:
