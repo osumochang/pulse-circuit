@@ -42,6 +42,10 @@ class Config:
     scan_interval_ticks: int = 5      # 0.5s（2=0.2s, 5=0.5s, 10=1.0s）
     max_bw: int = 3
     board: tuple = ("NORMAL",) * SLOTS   # 各スロットのチップ種別（None = EMPTY）
+    # 優先2 Step A 拡張（2026-12-16）：ENコストと回復量を設定可能化。
+    # 既定値は優先1と同一で、既存の検証結果・テストには影響しない
+    en_costs: object = None              # dict: 種別 -> ENコスト（0.1単位）。None = CHIP_TYPES の値
+    en_regen_per_tick: int = EN_REGEN_PER_TICK   # 0.1秒あたりのEN回復（0.1単位）
 
     def label(self):
         en = "1-A" if self.en_mode == "UNLIMITED" else "1-B"
@@ -95,6 +99,11 @@ def run(cfg: Config) -> Result:
     simple_en = (cfg.en_mode == "SIMPLE_EN")
     en = EN_INIT
 
+    def cost_of(kind):
+        if cfg.en_costs is not None:
+            return cfg.en_costs[kind]
+        return CHIP_TYPES[kind][4]
+
     chips = []
     for kind in cfg.board:
         if kind is None:
@@ -128,13 +137,13 @@ def run(cfg: Config) -> Result:
     for tick in range(1, TICKS_TOTAL + 1):
         # --- 1. EN回復（1-Bのみ。t=0.1 から300回） ---
         if simple_en:
-            add = min(EN_MAX - en, EN_REGEN_PER_TICK)
-            res.en_overflow += EN_REGEN_PER_TICK - add
+            add = min(EN_MAX - en, cfg.en_regen_per_tick)
+            res.en_overflow += cfg.en_regen_per_tick - add
             en += add
             # 回復でコスト以上になった IDLE チップは計測を開始する
             for ch in chips:
                 if ch is not None and ch.state == IDLE and ch.eligible_since is None:
-                    if en >= CHIP_TYPES[ch.kind][4]:
+                    if en >= cost_of(ch.kind):
                         ch.eligible_since = tick
 
         # --- 2〜4. 状態完了（起動完了 → 効果完了 → CD完了の順） ---
@@ -158,7 +167,7 @@ def run(cfg: Config) -> Result:
                     ch.state_end_tick = tick + cd_t
                 else:  # IDLE に戻った
                     ch.state_end_tick = -1
-                    if (not simple_en) or en >= CHIP_TYPES[ch.kind][4]:
+                    if (not simple_en) or en >= cost_of(ch.kind):
                         ch.eligible_since = tick
                     else:
                         ch.eligible_since = None
@@ -194,7 +203,8 @@ def run(cfg: Config) -> Result:
                         bw_left=(bw_left if cfg.activation == "C" else None))
                     continue
                 ch = chips[i]
-                _s, _e, _c, bw, cost = CHIP_TYPES[kind]
+                _s, _e, _c, bw, _default_cost = CHIP_TYPES[kind]
+                cost = cost_of(kind)
                 if ch.state != IDLE:
                     res.skip_state[ch.state] += 1
                     log(tick, "EVAL", scan=scan_id, slot=i, kind=kind,
@@ -255,7 +265,7 @@ def run(cfg: Config) -> Result:
                 for ch in chips:
                     if (ch is not None and ch.state == IDLE
                             and ch.eligible_since is not None
-                            and en < CHIP_TYPES[ch.kind][4]):
+                            and en < cost_of(ch.kind)):
                         ch.eligible_since = None
                         res.latency_cancelled_count += 1
 
